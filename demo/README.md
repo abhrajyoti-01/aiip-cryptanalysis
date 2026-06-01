@@ -43,10 +43,13 @@ No third-party dependencies.
 - **Unconditional:** the structural lemma (perfect-square discriminant on genuine
   outputs); one-step inversion by a single modular square root; recovery of a valid
   preimage for every genuine output.
-- **Heuristic only:** that the *full* backward search is expected-polynomial. The
-  challenge `y = f^(n)(x*)` is size-biased; the planted-spine model (critical
-  side-branches truncated at depth `n`) gives an `O(n^2)` **expected**-node bound, and
-  the observed **median** cost grows about linearly in `n`. This rests on a
+- **Heuristic only:** that the *full* backward search has expected cost
+  `O~(n^2 * poly(log q))`. The challenge `y = f^(n)(x*)` is size-biased; the
+  planted-spine model (critical side-branches truncated at depth `n`) gives an
+  `O(n^2)` **expected**-node bound, and the observed **median** cost grows about
+  linearly in `n`. (Polynomial in `n` and `log q`; for primitives with a
+  superpolynomial delay parameter this is not automatically a PPT-in-lambda break.)
+  This rests on a
   random-mapping independence assumption for the residue tests over the structured
   `x^2 + alpha` tree -- the same heuristic the AIIP proposal invokes (its Lemma 5.1).
   It is not a proof.

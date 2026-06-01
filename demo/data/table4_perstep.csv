@@ -1,0 +1,6 @@
+field_bits,mean_ms,note
+64,0.057,p = 1 mod 8
+128,0.060,p = 7 mod 8
+255,0.228,Curve25519 prime
+384,0.616,p = 3 mod 8
+512,1.369,p = 7 mod 8

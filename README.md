@@ -34,11 +34,14 @@ framework primitives **CEE** and **AOW** of Minka Mi Nguidjoi.
    (deterministic for special prime families such as `p ≡ 5 mod 8`, incl. the
    Curve25519 prime).
 3. **Heuristic, larger depths.** Under the random-mapping heuristic the proposal
-   *itself* invokes, the backward search is expected-polynomial. The challenge
-   `y = f^(n)(x*)` is size-biased, modelled by a **planted spine** with critical
-   side-branches truncated at depth `n`, giving an `O(n²)` expected-node bound;
-   experiments show approximately **linear median** cost. Heavy-tailed — labeled
-   heuristic.
+   *itself* invokes, the backward search has expected cost `Õ(n²·poly(log q))`. The
+   challenge `y = f^(n)(x*)` is size-biased, modelled by a **planted spine** with
+   critical side-branches truncated at depth `n`, giving an `O(n²)` expected-node
+   bound; experiments show approximately **linear median** cost. Heavy-tailed —
+   labeled heuristic. This bound is polynomial in the iteration count `n` and the
+   field size `log q`; for derived primitives that permit a *superpolynomial* delay
+   parameter it is **not automatically a PPT-in-λ break** — the consequence depends
+   on the exact runtime model.
 4. **The induced MQ system is block-triangular, not semi-regular**, so it is solved
    by back-substitution — contradicting the proposal's own "looks random" claim.
 5. **Corollaries.** Inverting CEE *is* the AIIP problem. For AOW: inversion hardness
