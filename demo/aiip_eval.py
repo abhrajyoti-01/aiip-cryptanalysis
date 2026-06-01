@@ -1,16 +1,25 @@
 """
 aiip_eval.py -- quantitative evaluation of backward inversion of the AIIP map.
 
-Two experiments:
+The AIIP hardness conjecture is stated for f(x) = x^2 + alpha with alpha a
+quadratic NON-residue, so all experiments here sample alpha from the
+non-residues, matching that regime. We report two things.
 
   (A) DEPTH SCALING. For a fixed field, sweep the iteration depth n and report
       the size of the backward search tree (nodes explored to find a preimage)
-      and the number of depth-n preimages. Confirms the critical-branching
-      prediction: both grow ~ linearly in n (Theta(n)) on genuine outputs, with
-      a heavy tail, rather than the 2^n worst case.
+      and the number of depth-n preimages. The MEDIAN search cost is observed to
+      grow approximately LINEARLY in n -- compatible with, and empirically
+      stronger than, the O(n^2) expected-node upper bound of the planted-spine
+      analysis (Appendix A of the paper). The mean number of depth-n preimages
+      tracks n, as expected for a size-biased critical branching model. Both stay
+      far below the 2^n worst case.
 
-  (B) PER-STEP COST SCALING. Time one modular square root over primes of growing
-      bit-length. Confirms the per-step cost is polylog in the field size.
+  (A') ALPHA ROBUSTNESS. The same linear median behaviour is shown for alpha
+      resampled per trial (regime A) and for several FIXED non-residues
+      (regimes B, C, D), since a deployed parameter may be fixed globally.
+
+  (B) PER-STEP COST. Time one modular square root over primes of growing
+      bit-length, confirming the per-step cost is polylog in the field size.
 
 Smoke/illustration code, not a hardened benchmark. Run:  python aiip_eval.py
 """
@@ -20,9 +29,8 @@ from __future__ import annotations
 import argparse
 import random
 import statistics
-import time
 
-from ff import f_iter, sqrt_mod
+from ff import f_iter, sqrt_mod, legendre
 from aiip_inversion import _is_probable_prime, invert
 from aiip_branching import count_all_preimages
 
@@ -39,56 +47,75 @@ def random_prime(bits: int, rng: random.Random, mod8: int | None = None) -> int:
             return cand
 
 
-def depth_scaling(p: int, depths, trials: int, rng: random.Random):
-    print(f"(A) Depth scaling over a {p.bit_length()}-bit prime, "
-          f"{trials} trials per depth\n")
-    header = f"  {'n':>3} | {'nodes:med':>9} {'nodes:p95':>9} {'nodes:max':>9} " \
-             f"| {'preimg:mean':>11} {'preimg:max':>10} | {'2^n':>12}"
-    print(header)
-    print("  " + "-" * (len(header) - 2))
-    rows = []
+def random_nonresidue(p: int, rng: random.Random) -> int:
+    """A uniform quadratic non-residue in F_p^* (the AIIP conjecture's regime)."""
+    while True:
+        a = rng.randrange(1, p)
+        if legendre(a, p) == p - 1:
+            return a
+
+
+def _median(xs):
+    return sorted(xs)[len(xs) // 2]
+
+
+def depth_row(p, n, trials, rng, alpha=None):
+    """Median/p95/max explored nodes and mean #preimages over `trials` genuine
+    instances at depth n. If alpha is None, resample a non-residue each trial."""
+    nodes, preims = [], []
+    for _ in range(trials):
+        a = alpha if alpha is not None else random_nonresidue(p, rng)
+        x_star = rng.randrange(0, p)
+        y = f_iter(x_star, a, p, n)
+        _, k = invert(y, a, p, n)
+        nodes.append(k)
+        preims.append(count_all_preimages(y, a, p, n))
+    ns = sorted(nodes)
+    return (_median(nodes), ns[int(0.95 * len(ns))], max(nodes),
+            statistics.mean(preims))
+
+
+def depth_scaling(p, depths, trials, rng):
+    print(f"(A) Depth scaling, alpha a fresh non-residue each trial, "
+          f"{p.bit_length()}-bit prime, {trials} trials/depth\n")
+    hdr = f"  {'n':>3} | {'med nodes':>9} {'p95':>6} {'max':>6} | {'mean preimg':>11} | {'2^n':>13}"
+    print(hdr); print("  " + "-" * (len(hdr) - 2))
+    xs, ys = [], []
     for n in depths:
-        nodes, preims = [], []
-        for _ in range(trials):
-            alpha = rng.randrange(1, p)
-            x_star = rng.randrange(0, p)
-            y = f_iter(x_star, alpha, p, n)
-            _, k = invert(y, alpha, p, n)
-            nodes.append(k)
-            preims.append(count_all_preimages(y, alpha, p, n))
-        ns = sorted(nodes)
-        med = ns[len(ns) // 2]
-        p95 = ns[int(0.95 * len(ns))]
-        mx = max(nodes)
-        pm_mean = statistics.mean(preims)
-        pm_max = max(preims)
-        rows.append((n, med, p95, mx, pm_mean, pm_max))
-        print(f"  {n:>3} | {med:>9} {p95:>9} {mx:>9} "
-              f"| {pm_mean:>11.2f} {pm_max:>10} | {2**n:>12}")
-    # Crude linear-fit slope of median nodes vs n (least squares through the data).
-    xs = [r[0] for r in rows]
-    ys = [r[1] for r in rows]
+        med, p95, mx, pm = depth_row(p, n, trials, rng)
+        xs.append(n); ys.append(med)
+        print(f"  {n:>3} | {med:>9} {p95:>6} {mx:>6} | {pm:>11.2f} | {2**n:>13}")
     xbar, ybar = statistics.mean(xs), statistics.mean(ys)
     num = sum((x - xbar) * (y - ybar) for x, y in zip(xs, ys))
     den = sum((x - xbar) ** 2 for x in xs)
-    slope = num / den if den else float("nan")
-    print(f"\n  median-nodes vs n: least-squares slope ~ {slope:.2f} "
-          f"(linear growth => Theta(n), not 2^n)")
+    print(f"\n  median-nodes vs n: least-squares slope ~ {num/den:.2f} "
+          f"(approximately linear; O(n^2) is the expected-node upper bound)")
 
 
-def perstep_scaling(bit_sizes, reps: int, rng: random.Random):
+def alpha_robustness(p, depths, trials, rng):
+    print(f"\n(A') Alpha robustness: median explored nodes for fixed non-residues "
+          f"vs resampled, {trials} trials each\n")
+    fixed = [random_nonresidue(p, rng) for _ in range(3)]
+    regimes = [("A: resampled NR", None)] + [
+        (f"{name}: fixed NR", a) for name, a in zip("BCD", fixed)]
+    hdr = "  regime           " + "".join(f"  n={n:<4}" for n in depths)
+    print(hdr); print("  " + "-" * (len(hdr) - 2))
+    for name, a in regimes:
+        meds = [depth_row(p, n, trials, rng, alpha=a)[0] for n in depths]
+        print(f"  {name:<16}" + "".join(f"  {m:<5}" for m in meds))
+
+
+def perstep_scaling(bit_sizes, reps, rng):
     print(f"\n(B) Per-step cost: time of one modular square root, "
-          f"averaged over {reps} reps\n")
-    print(f"  {'bits':>5} | {'mean ms':>9} | note")
-    print("  " + "-" * 34)
+          f"mean of {reps} reps\n")
+    print(f"  {'bits':>5} | {'mean ms':>9} | note"); print("  " + "-" * 34)
+    import time
     for bits in bit_sizes:
         p = (2**255 - 19) if bits == 255 else random_prime(bits, rng)
-        # time sqrt of perfect squares (always residues), as on a genuine chain
         samples = []
         for _ in range(reps):
             a = pow(rng.randrange(2, p), 2, p)
-            t0 = time.perf_counter()
-            r = sqrt_mod(a, p)
+            t0 = time.perf_counter(); r = sqrt_mod(a, p)
             samples.append((time.perf_counter() - t0) * 1e3)
             assert r is not None and r * r % p == a
         note = "Curve25519 prime" if bits == 255 else f"p = {p % 8} mod 8"
@@ -97,15 +124,16 @@ def perstep_scaling(bit_sizes, reps: int, rng: random.Random):
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--bits", type=int, default=80, help="field size for (A)")
+    ap.add_argument("--bits", type=int, default=80)
     ap.add_argument("--trials", type=int, default=1000)
     ap.add_argument("--seed", type=int, default=20260601)
     args = ap.parse_args()
-
     rng = random.Random(args.seed)
     p = random_prime(args.bits, rng, mod8=5)
-
-    depth_scaling(p, [4, 8, 12, 16, 20, 24, 28, 32], args.trials, rng)
+    depths = [4, 8, 12, 16, 20, 24, 28, 32]
+    print(f"AIIP backward-inversion evaluation; prime p = {p} ({p.bit_length()} bits)\n")
+    depth_scaling(p, depths, args.trials, rng)
+    alpha_robustness(p, [8, 16, 24, 32], max(200, args.trials // 4), rng)
     perstep_scaling([64, 128, 255, 384, 512], 200, rng)
 
 
